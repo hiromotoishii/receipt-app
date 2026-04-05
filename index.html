@@ -1,0 +1,561 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>領収書発行アプリ</title>
+<style>
+  /* ===== Reset & Base ===== */
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: 'Noto Sans JP', 'Hiragino Kaku Gothic ProN', 'Meiryo', sans-serif; background: #f0f2f5; color: #333; font-size: 14px; }
+
+  /* ===== App Layout ===== */
+  .app-header { background: #1a73e8; color: #fff; padding: 12px 24px; display: flex; align-items: center; justify-content: space-between; }
+  .app-header h1 { font-size: 18px; font-weight: 600; }
+  .app-container { display: flex; gap: 24px; padding: 24px; max-width: 1400px; margin: 0 auto; }
+  .form-panel { flex: 0 0 420px; background: #fff; border-radius: 8px; box-shadow: 0 1px 3px rgba(0,0,0,.12); padding: 24px; max-height: calc(100vh - 80px); overflow-y: auto; }
+  .preview-panel { flex: 1; display: flex; flex-direction: column; align-items: center; }
+
+  /* ===== Form Styles ===== */
+  .form-section { margin-bottom: 20px; }
+  .form-section h3 { font-size: 13px; font-weight: 700; color: #1a73e8; border-bottom: 2px solid #1a73e8; padding-bottom: 4px; margin-bottom: 12px; }
+  .form-row { margin-bottom: 10px; }
+  .form-row label { display: block; font-size: 12px; font-weight: 600; color: #555; margin-bottom: 3px; }
+  .form-row input, .form-row textarea, .form-row select {
+    width: 100%; padding: 7px 10px; border: 1px solid #ccc; border-radius: 4px; font-size: 13px; font-family: inherit;
+  }
+  .form-row input:focus, .form-row textarea:focus, .form-row select:focus { outline: none; border-color: #1a73e8; box-shadow: 0 0 0 2px rgba(26,115,232,.15); }
+  .form-row textarea { resize: vertical; min-height: 50px; }
+  .form-row-inline { display: flex; gap: 8px; }
+  .form-row-inline .form-row { flex: 1; }
+
+  /* ===== Item Table ===== */
+  .items-table { width: 100%; border-collapse: collapse; font-size: 12px; margin-bottom: 8px; }
+  .items-table th { background: #f5f5f5; padding: 6px 4px; text-align: left; font-weight: 600; border-bottom: 1px solid #ddd; }
+  .items-table td { padding: 4px; vertical-align: top; }
+  .items-table input, .items-table select { font-size: 12px; padding: 4px 6px; }
+  .items-table .col-desc { width: 40%; }
+  .items-table .col-qty { width: 10%; }
+  .items-table .col-unit { width: 12%; }
+  .items-table .col-price { width: 14%; }
+  .items-table .col-tax { width: 12%; }
+  .items-table .col-del { width: 6%; text-align: center; }
+  .btn-del { background: none; border: none; color: #d32f2f; cursor: pointer; font-size: 16px; padding: 2px 6px; }
+  .btn-del:hover { background: #ffeaea; border-radius: 4px; }
+
+  /* ===== Buttons ===== */
+  .btn { display: inline-flex; align-items: center; gap: 6px; padding: 8px 16px; border: none; border-radius: 4px; font-size: 13px; font-weight: 600; cursor: pointer; font-family: inherit; }
+  .btn-primary { background: #1a73e8; color: #fff; }
+  .btn-primary:hover { background: #1557b0; }
+  .btn-secondary { background: #f5f5f5; color: #333; border: 1px solid #ccc; }
+  .btn-secondary:hover { background: #e8e8e8; }
+  .btn-success { background: #0d8043; color: #fff; }
+  .btn-success:hover { background: #0a6535; }
+  .btn-sm { padding: 5px 10px; font-size: 12px; }
+  .btn-group { display: flex; gap: 8px; flex-wrap: wrap; }
+
+  /* ===== History ===== */
+  .history-section { margin-top: 20px; }
+  .history-list { max-height: 200px; overflow-y: auto; }
+  .history-item { display: flex; justify-content: space-between; align-items: center; padding: 6px 8px; border-bottom: 1px solid #eee; font-size: 12px; cursor: pointer; }
+  .history-item:hover { background: #f0f7ff; }
+  .history-item-info { flex: 1; }
+  .history-item-num { font-weight: 600; color: #1a73e8; }
+
+  /* ===== Receipt Preview (white paper on grey bg) ===== */
+  .receipt-paper {
+    width: 210mm; min-height: 297mm; background: #fff; box-shadow: 0 2px 8px rgba(0,0,0,.15);
+    padding: 15mm 20mm 20mm; font-size: 10.5pt; line-height: 1.6; position: relative;
+  }
+
+  /* ===== Receipt Layout ===== */
+  .r-title { text-align: center; font-size: 20pt; font-weight: 700; border-bottom: 2px solid #333; display: inline-block; padding-bottom: 2px; margin-bottom: 20px; }
+  .r-title-wrap { text-align: center; margin-bottom: 24px; }
+  .r-header { display: flex; justify-content: space-between; margin-bottom: 30px; }
+  .r-customer-name { font-size: 16pt; font-weight: 700; margin-bottom: 4px; }
+  .r-customer-addr { font-size: 9pt; color: #333; }
+  .r-meta { text-align: right; }
+  .r-meta-table { font-size: 9.5pt; margin-left: auto; }
+  .r-meta-table td:first-child { padding-right: 16px; font-weight: 600; }
+  .r-meta-table td:last-child { text-align: right; }
+
+  .r-issuer { text-align: right; margin-bottom: 24px; }
+  .r-issuer-name { font-size: 14pt; font-weight: 700; margin-bottom: 4px; }
+  .r-issuer-detail { font-size: 9pt; line-height: 1.5; }
+
+  .r-subject { display: flex; align-items: baseline; margin-bottom: 16px; }
+  .r-subject-label { font-weight: 700; font-size: 10.5pt; margin-right: 16px; white-space: nowrap; }
+  .r-subject-value { font-size: 12pt; font-weight: 700; }
+
+  .r-summary { display: flex; border: 1px solid #333; margin-bottom: 24px; }
+  .r-summary-cell { flex: 1; padding: 10px 16px; text-align: center; }
+  .r-summary-cell + .r-summary-cell { border-left: 1px solid #333; }
+  .r-summary-cell .label { font-size: 9pt; font-weight: 600; margin-bottom: 4px; }
+  .r-summary-cell .value { font-size: 11pt; }
+  .r-summary-cell.total .value { font-size: 18pt; font-weight: 700; }
+
+  .r-detail-table { width: 100%; border-collapse: collapse; margin-bottom: 20px; font-size: 9.5pt; }
+  .r-detail-table th { border-top: 1px solid #333; border-bottom: 1px solid #333; padding: 6px 8px; font-weight: 600; text-align: center; }
+  .r-detail-table th:first-child { text-align: left; }
+  .r-detail-table td { padding: 5px 8px; border-bottom: 1px solid #ddd; }
+  .r-detail-table .col-right { text-align: right; }
+  .r-detail-table .col-center { text-align: center; }
+
+  .r-tax-section { display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 20px; }
+  .r-tax-note { font-size: 8.5pt; color: #555; }
+  .r-tax-breakdown { border: 1px solid #ccc; padding: 8px 12px; font-size: 8.5pt; min-width: 260px; }
+  .r-tax-breakdown .tax-row { display: flex; justify-content: space-between; padding: 1px 0; }
+  .r-tax-breakdown .tax-row.sub { padding-left: 12px; font-size: 8pt; color: #555; }
+  .r-tax-breakdown .tax-header { font-weight: 700; margin-bottom: 2px; }
+
+  .r-remarks { border: 1px solid #ccc; padding: 10px 12px; font-size: 9pt; min-height: 50px; margin-top: 16px; }
+  .r-remarks-label { font-weight: 700; margin-bottom: 4px; }
+
+  .r-footer { text-align: center; font-size: 8.5pt; color: #999; position: absolute; bottom: 15mm; left: 0; right: 0; }
+
+  /* ===== Print Styles ===== */
+  @media print {
+    body { background: #fff; }
+    .app-header, .form-panel, .no-print { display: none !important; }
+    .app-container { padding: 0; }
+    .preview-panel { align-items: flex-start; }
+    .receipt-paper { box-shadow: none; margin: 0; padding: 10mm 15mm 15mm; width: 100%; }
+    @page { size: A4; margin: 5mm; }
+  }
+
+  /* ===== Responsive ===== */
+  @media (max-width: 900px) {
+    .app-container { flex-direction: column; }
+    .form-panel { flex: none; width: 100%; max-height: none; }
+    .receipt-paper { width: 100%; min-height: auto; }
+  }
+</style>
+</head>
+<body>
+
+<div class="app-header">
+  <h1>領収書発行アプリ</h1>
+  <div class="btn-group no-print">
+    <button class="btn btn-secondary" onclick="resetForm()">新規作成</button>
+    <button class="btn btn-success" onclick="printReceipt()">印刷 / PDF保存</button>
+  </div>
+</div>
+
+<div class="app-container">
+  <!-- ===== Form Panel ===== -->
+  <div class="form-panel no-print">
+
+    <div class="form-section">
+      <h3>基本情報</h3>
+      <div class="form-row-inline">
+        <div class="form-row">
+          <label>領収日</label>
+          <input type="date" id="receiptDate">
+        </div>
+        <div class="form-row">
+          <label>領収書番号</label>
+          <input type="text" id="receiptNumber" placeholder="REC-0000000001">
+        </div>
+      </div>
+      <div class="form-row">
+        <label>件名</label>
+        <input type="text" id="subject" placeholder="サプリメント代" value="サプリメント代">
+      </div>
+    </div>
+
+    <div class="form-section">
+      <h3>宛先（お客様）</h3>
+      <div class="form-row">
+        <label>お客様名</label>
+        <input type="text" id="customerName" placeholder="山田 太郎">
+      </div>
+      <div class="form-row">
+        <label>郵便番号</label>
+        <input type="text" id="customerZip" placeholder="100-0001">
+      </div>
+      <div class="form-row">
+        <label>住所</label>
+        <input type="text" id="customerAddr" placeholder="東京都千代田区...">
+      </div>
+    </div>
+
+    <div class="form-section">
+      <h3>発行者</h3>
+      <div class="form-row">
+        <label>発行者名</label>
+        <input type="text" id="issuerName" value="メディカルクリニックパレ水天宮前">
+      </div>
+      <div class="form-row">
+        <label>肩書・代表者名</label>
+        <input type="text" id="issuerRep" value="医師　石井浩統">
+      </div>
+      <div class="form-row">
+        <label>郵便番号</label>
+        <input type="text" id="issuerZip" value="103-0013">
+      </div>
+      <div class="form-row">
+        <label>住所1</label>
+        <input type="text" id="issuerAddr1" value="東京都中央区日本橋人形町2丁目1-9">
+      </div>
+      <div class="form-row">
+        <label>住所2</label>
+        <input type="text" id="issuerAddr2" value="日本橋Tビル2階">
+      </div>
+      <div class="form-row-inline">
+        <div class="form-row">
+          <label>TEL</label>
+          <input type="text" id="issuerTel" value="03-6810-8822">
+        </div>
+        <div class="form-row">
+          <label>FAX</label>
+          <input type="text" id="issuerFax" value="03-6810-8823">
+        </div>
+      </div>
+    </div>
+
+    <div class="form-section">
+      <h3>明細</h3>
+      <table class="items-table">
+        <thead>
+          <tr>
+            <th class="col-desc">摘要</th>
+            <th class="col-qty">数量</th>
+            <th class="col-unit">単位</th>
+            <th class="col-price">単価</th>
+            <th class="col-tax">税率</th>
+            <th class="col-del"></th>
+          </tr>
+        </thead>
+        <tbody id="itemsBody"></tbody>
+      </table>
+      <button class="btn btn-secondary btn-sm" onclick="addItem()">+ 明細を追加</button>
+    </div>
+
+    <div class="form-section">
+      <h3>備考</h3>
+      <div class="form-row">
+        <textarea id="remarks" rows="3" placeholder="備考を入力..."></textarea>
+      </div>
+    </div>
+
+    <div class="btn-group">
+      <button class="btn btn-primary" onclick="saveToHistory()">履歴に保存</button>
+      <button class="btn btn-success" onclick="printReceipt()">印刷 / PDF保存</button>
+    </div>
+
+    <div class="form-section history-section">
+      <h3>発行履歴</h3>
+      <div class="history-list" id="historyList"></div>
+    </div>
+  </div>
+
+  <!-- ===== Preview Panel ===== -->
+  <div class="preview-panel">
+    <div class="receipt-paper" id="receiptPreview"></div>
+  </div>
+</div>
+
+<script>
+// ===== State =====
+let items = [];
+let nextId = 1;
+
+// ===== Init =====
+document.addEventListener('DOMContentLoaded', () => {
+  document.getElementById('receiptDate').value = new Date().toISOString().slice(0, 10);
+  document.getElementById('receiptNumber').value = generateReceiptNumber();
+  addItem();
+  bindInputEvents();
+  loadHistory();
+  updatePreview();
+});
+
+function generateReceiptNumber() {
+  const history = JSON.parse(localStorage.getItem('receiptHistory') || '[]');
+  const num = history.length + 1;
+  return 'REC-' + String(num).padStart(10, '0');
+}
+
+// ===== Items =====
+function addItem(data) {
+  const id = nextId++;
+  const item = { id, desc: '', qty: 1, unit: '個', price: 0, taxRate: '8', ...(data || {}) };
+  items.push(item);
+  renderItems();
+  updatePreview();
+}
+
+function removeItem(id) {
+  items = items.filter(i => i.id !== id);
+  renderItems();
+  updatePreview();
+}
+
+function renderItems() {
+  const tbody = document.getElementById('itemsBody');
+  tbody.innerHTML = items.map(item => `
+    <tr>
+      <td><input type="text" value="${escHtml(item.desc)}" onchange="updateItem(${item.id},'desc',this.value)" style="width:100%"></td>
+      <td><input type="number" value="${item.qty}" min="1" onchange="updateItem(${item.id},'qty',this.value)" style="width:100%"></td>
+      <td>
+        <select onchange="updateItem(${item.id},'unit',this.value)" style="width:100%">
+          ${['個','箱','袋','本','回','式','セット','枚'].map(u => `<option ${item.unit===u?'selected':''}>${u}</option>`).join('')}
+        </select>
+      </td>
+      <td><input type="number" value="${item.price}" min="0" onchange="updateItem(${item.id},'price',this.value)" style="width:100%"></td>
+      <td>
+        <select onchange="updateItem(${item.id},'taxRate',this.value)" style="width:100%">
+          <option value="8" ${item.taxRate==='8'?'selected':''}>8%</option>
+          <option value="10" ${item.taxRate==='10'?'selected':''}>10%</option>
+        </select>
+      </td>
+      <td><button class="btn-del" onclick="removeItem(${item.id})">&times;</button></td>
+    </tr>
+  `).join('');
+}
+
+function updateItem(id, field, value) {
+  const item = items.find(i => i.id === id);
+  if (!item) return;
+  if (field === 'qty' || field === 'price') value = Number(value);
+  item[field] = value;
+  updatePreview();
+}
+
+// ===== Calculation =====
+function calcTotals() {
+  let tax10Base = 0, tax8Base = 0;
+  let subtotal = 0;
+  items.forEach(item => {
+    const amount = item.qty * item.price;
+    subtotal += amount;
+    if (item.taxRate === '10') tax10Base += amount;
+    else tax8Base += amount;
+  });
+  const tax10 = Math.floor(tax10Base * 0.10);
+  const tax8 = Math.floor(tax8Base * 0.08);
+  const totalTax = tax10 + tax8;
+  const grandTotal = subtotal + totalTax;
+  return { subtotal, tax10Base, tax10, tax8Base, tax8, totalTax, grandTotal };
+}
+
+// ===== Preview =====
+function updatePreview() {
+  const d = {
+    date: document.getElementById('receiptDate').value,
+    number: document.getElementById('receiptNumber').value,
+    subject: document.getElementById('subject').value,
+    customerName: document.getElementById('customerName').value,
+    customerZip: document.getElementById('customerZip').value,
+    customerAddr: document.getElementById('customerAddr').value,
+    issuerName: document.getElementById('issuerName').value,
+    issuerRep: document.getElementById('issuerRep').value,
+    issuerZip: document.getElementById('issuerZip').value,
+    issuerAddr1: document.getElementById('issuerAddr1').value,
+    issuerAddr2: document.getElementById('issuerAddr2').value,
+    issuerTel: document.getElementById('issuerTel').value,
+    issuerFax: document.getElementById('issuerFax').value,
+    remarks: document.getElementById('remarks').value,
+  };
+  const t = calcTotals();
+  const fmtDate = d.date ? d.date.replace(/-/g, '-') : '';
+  const hasTax8 = items.some(i => i.taxRate === '8');
+  const hasTax10 = items.some(i => i.taxRate === '10');
+
+  let detailRows = items.map(item => {
+    const amount = item.qty * item.price;
+    const taxMark = item.taxRate === '8' ? ' ※' : '';
+    return `<tr>
+      <td>${escHtml(item.desc)}${taxMark}</td>
+      <td class="col-center">${item.qty} ${escHtml(item.unit)}</td>
+      <td class="col-right">${fmt(item.price)}</td>
+      <td class="col-right">${fmt(amount)}</td>
+    </tr>`;
+  }).join('');
+
+  let taxBreakdown = '<div class="r-tax-breakdown"><div class="tax-header">内訳</div>';
+  if (hasTax10) {
+    taxBreakdown += `<div class="tax-row"><span>10%対象(税抜)</span><span>${fmt(t.tax10Base)}円</span></div>`;
+    taxBreakdown += `<div class="tax-row sub"><span>10%消費税</span><span>${fmt(t.tax10)}円</span></div>`;
+  }
+  if (hasTax8) {
+    taxBreakdown += `<div class="tax-row"><span>軽減税率8%対象(税抜)</span><span>${fmt(t.tax8Base)}円</span></div>`;
+    taxBreakdown += `<div class="tax-row sub"><span>軽減税率8%消費税</span><span>${fmt(t.tax8)}円</span></div>`;
+  }
+  taxBreakdown += '</div>';
+
+  document.getElementById('receiptPreview').innerHTML = `
+    <div class="r-title-wrap"><span class="r-title">領収書</span></div>
+    <div class="r-header">
+      <div>
+        <div class="r-customer-name">${escHtml(d.customerName || '　')} 様</div>
+        <div class="r-customer-addr">
+          ${d.customerZip ? escHtml(d.customerZip) + '<br>' : ''}${escHtml(d.customerAddr)}
+        </div>
+      </div>
+      <div class="r-meta">
+        <table class="r-meta-table">
+          <tr><td>領収日</td><td>${escHtml(fmtDate)}</td></tr>
+          <tr><td>領収書番号</td><td>${escHtml(d.number)}</td></tr>
+        </table>
+      </div>
+    </div>
+
+    <div class="r-issuer">
+      <div class="r-issuer-name">${escHtml(d.issuerName)}</div>
+      <div class="r-issuer-detail">
+        ${escHtml(d.issuerRep)}<br>
+        ${escHtml(d.issuerZip)}<br>
+        ${escHtml(d.issuerAddr1)}<br>
+        ${escHtml(d.issuerAddr2)}<br>
+        TEL:${escHtml(d.issuerTel)}　FAX:${escHtml(d.issuerFax)}
+      </div>
+    </div>
+
+    <div class="r-subject">
+      <span class="r-subject-label">件名</span>
+      <span class="r-subject-value">${escHtml(d.subject)}</span>
+    </div>
+
+    <div class="r-summary">
+      <div class="r-summary-cell"><div class="label">小計</div><div class="value">${fmt(t.subtotal)}円</div></div>
+      <div class="r-summary-cell"><div class="label">消費税</div><div class="value">${fmt(t.totalTax)}円</div></div>
+      <div class="r-summary-cell total"><div class="label">合計金額</div><div class="value">${fmt(t.grandTotal)}円</div></div>
+    </div>
+
+    <table class="r-detail-table">
+      <thead><tr><th style="text-align:left">摘要</th><th>数量</th><th>単価</th><th>明細金額</th></tr></thead>
+      <tbody>${detailRows}</tbody>
+    </table>
+
+    <div class="r-tax-section">
+      <div class="r-tax-note">${hasTax8 ? '※印は軽減税率対象です。' : ''}</div>
+      ${(hasTax8 || hasTax10) ? taxBreakdown : ''}
+    </div>
+
+    ${d.remarks ? `<div class="r-remarks"><div class="r-remarks-label">備考</div><div>${escHtml(d.remarks).replace(/\n/g,'<br>')}</div></div>` : ''}
+
+    <div class="r-footer">1 / 1</div>
+  `;
+}
+
+// ===== Input Binding =====
+function bindInputEvents() {
+  const ids = ['receiptDate','receiptNumber','subject','customerName','customerZip','customerAddr',
+    'issuerName','issuerRep','issuerZip','issuerAddr1','issuerAddr2','issuerTel','issuerFax','remarks'];
+  ids.forEach(id => {
+    document.getElementById(id).addEventListener('input', updatePreview);
+  });
+}
+
+// ===== History (localStorage) =====
+function saveToHistory() {
+  const data = getFormData();
+  const history = JSON.parse(localStorage.getItem('receiptHistory') || '[]');
+  const existing = history.findIndex(h => h.number === data.number);
+  if (existing >= 0) history[existing] = data;
+  else history.unshift(data);
+  localStorage.setItem('receiptHistory', JSON.stringify(history));
+  loadHistory();
+  alert('保存しました: ' + data.number);
+}
+
+function loadHistory() {
+  const history = JSON.parse(localStorage.getItem('receiptHistory') || '[]');
+  const el = document.getElementById('historyList');
+  if (history.length === 0) {
+    el.innerHTML = '<div style="padding:8px;color:#999;font-size:12px">履歴はまだありません</div>';
+    return;
+  }
+  el.innerHTML = history.map((h, i) => `
+    <div class="history-item" onclick="loadFromHistory(${i})">
+      <div class="history-item-info">
+        <span class="history-item-num">${escHtml(h.number)}</span>
+        <span>${escHtml(h.customerName)} 様 - ${fmt(h.grandTotal || 0)}円</span>
+      </div>
+      <span style="color:#999">${escHtml(h.date)}</span>
+    </div>
+  `).join('');
+}
+
+function loadFromHistory(index) {
+  const history = JSON.parse(localStorage.getItem('receiptHistory') || '[]');
+  const data = history[index];
+  if (!data) return;
+  setFormData(data);
+  updatePreview();
+}
+
+function getFormData() {
+  const t = calcTotals();
+  return {
+    date: document.getElementById('receiptDate').value,
+    number: document.getElementById('receiptNumber').value,
+    subject: document.getElementById('subject').value,
+    customerName: document.getElementById('customerName').value,
+    customerZip: document.getElementById('customerZip').value,
+    customerAddr: document.getElementById('customerAddr').value,
+    issuerName: document.getElementById('issuerName').value,
+    issuerRep: document.getElementById('issuerRep').value,
+    issuerZip: document.getElementById('issuerZip').value,
+    issuerAddr1: document.getElementById('issuerAddr1').value,
+    issuerAddr2: document.getElementById('issuerAddr2').value,
+    issuerTel: document.getElementById('issuerTel').value,
+    issuerFax: document.getElementById('issuerFax').value,
+    remarks: document.getElementById('remarks').value,
+    items: items.map(i => ({ desc: i.desc, qty: i.qty, unit: i.unit, price: i.price, taxRate: i.taxRate })),
+    grandTotal: t.grandTotal,
+  };
+}
+
+function setFormData(data) {
+  document.getElementById('receiptDate').value = data.date || '';
+  document.getElementById('receiptNumber').value = data.number || '';
+  document.getElementById('subject').value = data.subject || '';
+  document.getElementById('customerName').value = data.customerName || '';
+  document.getElementById('customerZip').value = data.customerZip || '';
+  document.getElementById('customerAddr').value = data.customerAddr || '';
+  document.getElementById('issuerName').value = data.issuerName || '';
+  document.getElementById('issuerRep').value = data.issuerRep || '';
+  document.getElementById('issuerZip').value = data.issuerZip || '';
+  document.getElementById('issuerAddr1').value = data.issuerAddr1 || '';
+  document.getElementById('issuerAddr2').value = data.issuerAddr2 || '';
+  document.getElementById('issuerTel').value = data.issuerTel || '';
+  document.getElementById('issuerFax').value = data.issuerFax || '';
+  document.getElementById('remarks').value = data.remarks || '';
+  items = [];
+  nextId = 1;
+  if (data.items && data.items.length > 0) {
+    data.items.forEach(i => addItem(i));
+  } else {
+    addItem();
+  }
+}
+
+function resetForm() {
+  if (!confirm('入力内容をクリアして新規作成しますか？')) return;
+  document.getElementById('receiptDate').value = new Date().toISOString().slice(0, 10);
+  document.getElementById('receiptNumber').value = generateReceiptNumber();
+  document.getElementById('subject').value = 'サプリメント代';
+  document.getElementById('customerName').value = '';
+  document.getElementById('customerZip').value = '';
+  document.getElementById('customerAddr').value = '';
+  document.getElementById('remarks').value = '';
+  items = [];
+  nextId = 1;
+  addItem();
+  updatePreview();
+}
+
+// ===== Print =====
+function printReceipt() {
+  window.print();
+}
+
+// ===== Utils =====
+function fmt(n) { return Number(n).toLocaleString('ja-JP'); }
+function escHtml(s) { const d = document.createElement('div'); d.textContent = s || ''; return d.innerHTML; }
+</script>
+
+</body>
+</html>
